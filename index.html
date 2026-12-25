@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QR Print - HP Print Link</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#eef6f4;color:#12322d;text-align:center;padding:24px}
+#qr{display:inline-block;background:#fff;padding:18px;border:6px solid #0096d6;border-radius:12px}
+#status{font-weight:600}
+.hp-bar{margin:14px auto;max-width:720px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.hp-bar input{padding:10px;border:1px solid #cbd5e1;border-radius:8px;width:240px;font-size:14px}
+.file{background:#fff;border-radius:10px;padding:14px;margin:12px auto;max-width:720px}
+iframe,img{width:100%;border:0}iframe{height:420px}
+.actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+button,a.btn{background:#0096d6;color:#fff;border:0;border-radius:8px;padding:10px 20px;font-size:15px;cursor:pointer;text-decoration:none;display:inline-block}
+a.btn.secondary{background:#0f766e}
+</style></head><body>
+<h1>QR Print — HP Print</h1>
+<p>Open the QR Print app, tap <b>Scan QR</b> and point at this code.</p>
+<div id="qr"></div>
+<p id="status">Starting…</p>
+
+<div class="hp-bar">
+  <input id="eprint" type="email" placeholder="Optional: printer@hpeprint.com">
+  <a class="btn" href="https://www.hpsmart.com/" target="_blank" rel="noopener">Open HP Smart</a>
+</div>
+
+<div id="files"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const id='qp-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+const types=['application/pdf','image/jpeg','image/png'];
+let phone=null;
+const peer=new Peer(id);
+
+peer.on('open',()=>{new QRCode($('qr'),{text:id,width:240,height:240});$('status').textContent='Waiting for phone';});
+peer.on('error',e=>$('status').textContent='Connection problem: '+e.type+'. Reload the page.');
+peer.on('connection',c=>{
+  if(phone&&phone.open){c.on('open',()=>c.close());return;}
+  phone=c;
+  c.on('open',()=>$('status').textContent='Phone connected');
+  c.on('close',()=>$('status').textContent='Phone disconnected. Scan again.');
+  c.on('data',d=>{
+    if(!d||!types.includes(d.type))return;
+    const url=URL.createObjectURL(new Blob([d.data],{type:d.type}));
+    const box=document.createElement('div');box.className='file';
+    const h=document.createElement('h3');h.textContent=d.name;
+    const view=document.createElement(d.type==='application/pdf'?'iframe':'img');view.src=url;
+
+    const actions=document.createElement('div');actions.className='actions';
+
+    // 1. Standard Print (select your HP printer in the dialog)
+    const printBtn=document.createElement('button');printBtn.textContent='Print (System / HP)';
+    printBtn.onclick=()=>{
+      if(view.tagName==='IFRAME'){view.contentWindow.focus();view.contentWindow.print();return;}
+      const w=window.open('');const i=w.document.createElement('img');
+      i.style.maxWidth='100%';i.onload=()=>w.print();i.src=url;w.document.body.appendChild(i);
+    };
+
+    // 2. Download file (for uploading to HP Smart / attaching to HP ePrint)
+    const dlLink=document.createElement('a');
+    dlLink.className='btn secondary';
+    dlLink.href=url;
+    dlLink.download=d.name||'document';
+    dlLink.textContent='Download File';
+
+    // 3. HP ePrint mailto link
+    const eprintBtn=document.createElement('button');eprintBtn.textContent='Email to HP ePrint';
+    eprintBtn.onclick=()=>{
+      const addr=$('eprint').value.trim();
+      if(!addr){alert('Enter your printer@hpeprint.com address above first.');return;}
+      window.location.href='mailto:'+encodeURIComponent(addr)+'?subject='+encodeURIComponent('Print: '+(d.name||'Document'));
+    };
+
+    actions.append(printBtn,dlLink,eprintBtn);
+    box.append(h,view,actions);
+    $('files').prepend(box);
+  });
+});
+</script></body></html>
