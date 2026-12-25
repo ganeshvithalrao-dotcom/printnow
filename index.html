@@ -1,81 +1,127 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QR Print - HP Print Link</title>
-<style>
-body{margin:0;font-family:system-ui,sans-serif;background:#eef6f4;color:#12322d;text-align:center;padding:24px}
-#qr{display:inline-block;background:#fff;padding:18px;border:6px solid #0096d6;border-radius:12px}
-#status{font-weight:600}
-.hp-bar{margin:14px auto;max-width:720px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
-.hp-bar input{padding:10px;border:1px solid #cbd5e1;border-radius:8px;width:240px;font-size:14px}
-.file{background:#fff;border-radius:10px;padding:14px;margin:12px auto;max-width:720px}
-iframe,img{width:100%;border:0}iframe{height:420px}
-.actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
-button,a.btn{background:#0096d6;color:#fff;border:0;border-radius:8px;padding:10px 20px;font-size:15px;cursor:pointer;text-decoration:none;display:inline-block}
-a.btn.secondary{background:#0f766e}
-</style></head><body>
-<h1>QR Print — HP Print</h1>
-<p>Open the QR Print app, tap <b>Scan QR</b> and point at this code.</p>
-<div id="qr"></div>
-<p id="status">Starting…</p>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>QR Print — Kiosk Receiver</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      overflow: hidden;
+      user-select: none;
+    }
+    h1 { font-size: 2.5rem; margin-bottom: 10px; color: #38bdf8; }
+    p.sub { font-size: 1.2rem; color: #cbd5e1; margin-bottom: 28px; }
+    #qr-box {
+      background: #fff;
+      padding: 24px;
+      border-radius: 20px;
+      border: 8px solid #0096d6;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    #status {
+      margin-top: 28px;
+      font-size: 1.4rem;
+      font-weight: 600;
+      padding: 12px 28px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #38bdf8;
+    }
+    #status.printing { background: #0f766e; color: #fff; }
+    #status.error { background: #991b1b; color: #fff; }
+    #print-frame {
+      position: fixed;
+      width: 0;
+      height: 0;
+      border: 0;
+      visibility: hidden;
+    }
+  </style>
+</head>
+<body>
+  <h1>Scan to Print</h1>
+  <p class="sub">Open the QR Print app, tap <b>Scan QR</b>, and send your PDF or Image.</p>
+  <div id="qr-box"><div id="qr"></div></div>
+  <div id="status">Starting kiosk…</div>
+  <iframe id="print-frame"></iframe>
 
-<div class="hp-bar">
-  <input id="eprint" type="email" placeholder="Optional: printer@hpeprint.com">
-  <a class="btn" href="https://www.hpsmart.com/" target="_blank" rel="noopener">Open HP Smart</a>
-</div>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+  <script>
+    const $ = id => document.getElementById(id);
+    const types = ['application/pdf', 'image/jpeg', 'image/png'];
+    const id = 'qp-' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+    let phone = null;
 
-<div id="files"></div>
+    function setStatus(text, cls = '') {
+      const el = $('status');
+      el.textContent = text;
+      el.className = cls;
+    }
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
-<script>
-const $=id=>document.getElementById(id);
-const id='qp-'+Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
-const types=['application/pdf','image/jpeg','image/png'];
-let phone=null;
-const peer=new Peer(id);
+    function autoPrint(blobUrl, type, name) {
+      setStatus('Printing: ' + (name || 'Document') + '…', 'printing');
+      const frame = $('print-frame');
 
-peer.on('open',()=>{new QRCode($('qr'),{text:id,width:240,height:240});$('status').textContent='Waiting for phone';});
-peer.on('error',e=>$('status').textContent='Connection problem: '+e.type+'. Reload the page.');
-peer.on('connection',c=>{
-  if(phone&&phone.open){c.on('open',()=>c.close());return;}
-  phone=c;
-  c.on('open',()=>$('status').textContent='Phone connected');
-  c.on('close',()=>$('status').textContent='Phone disconnected. Scan again.');
-  c.on('data',d=>{
-    if(!d||!types.includes(d.type))return;
-    const url=URL.createObjectURL(new Blob([d.data],{type:d.type}));
-    const box=document.createElement('div');box.className='file';
-    const h=document.createElement('h3');h.textContent=d.name;
-    const view=document.createElement(d.type==='application/pdf'?'iframe':'img');view.src=url;
+      if (type === 'application/pdf') {
+        frame.onload = () => {
+          setTimeout(() => {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+            finishPrint(blobUrl);
+          }, 500);
+        };
+        frame.src = blobUrl;
+      } else {
+        const doc = frame.contentDocument || frame.contentWindow.document;
+        doc.open();
+        doc.write(`
+          <html><body style="margin:0;display:flex;justify-content:center;align-items:center;">
+            <img src="${blobUrl}" style="max-width:100%;max-height:100vh;" onload="window.print();">
+          </body></html>
+        `);
+        doc.close();
+        setTimeout(() => finishPrint(blobUrl), 3000);
+      }
+    }
 
-    const actions=document.createElement('div');actions.className='actions';
+    function finishPrint(blobUrl) {
+      setTimeout(() => {
+        URL.revokeObjectURL(blobUrl);
+        setStatus('Print sent! Ready for next file.');
+      }, 4000);
+    }
 
-    // 1. Standard Print (select your HP printer in the dialog)
-    const printBtn=document.createElement('button');printBtn.textContent='Print (System / HP)';
-    printBtn.onclick=()=>{
-      if(view.tagName==='IFRAME'){view.contentWindow.focus();view.contentWindow.print();return;}
-      const w=window.open('');const i=w.document.createElement('img');
-      i.style.maxWidth='100%';i.onload=()=>w.print();i.src=url;w.document.body.appendChild(i);
-    };
-
-    // 2. Download file (for uploading to HP Smart / attaching to HP ePrint)
-    const dlLink=document.createElement('a');
-    dlLink.className='btn secondary';
-    dlLink.href=url;
-    dlLink.download=d.name||'document';
-    dlLink.textContent='Download File';
-
-    // 3. HP ePrint mailto link
-    const eprintBtn=document.createElement('button');eprintBtn.textContent='Email to HP ePrint';
-    eprintBtn.onclick=()=>{
-      const addr=$('eprint').value.trim();
-      if(!addr){alert('Enter your printer@hpeprint.com address above first.');return;}
-      window.location.href='mailto:'+encodeURIComponent(addr)+'?subject='+encodeURIComponent('Print: '+(d.name||'Document'));
-    };
-
-    actions.append(printBtn,dlLink,eprintBtn);
-    box.append(h,view,actions);
-    $('files').prepend(box);
-  });
-});
-</script></body></html>
+    const peer = new Peer(id);
+    peer.on('open', () => {
+      new QRCode($('qr'), { text: id, width: 280, height: 280 });
+      setStatus('Ready — Waiting for phone');
+    });
+    peer.on('error', e => {
+      setStatus('Connection error (' + e.type + '). Reloading…', 'error');
+      setTimeout(() => location.reload(), 5000);
+    });
+    peer.on('connection', c => {
+      if (phone && phone.open) { c.on('open', () => c.close()); return; }
+      phone = c;
+      c.on('open', () => setStatus('Phone connected — Waiting for file…'));
+      c.on('close', () => setStatus('Ready — Waiting for phone'));
+      c.on('data', d => {
+        if (!d || !types.includes(d.type)) return;
+        const url = URL.createObjectURL(new Blob([d.data], { type: d.type }));
+        autoPrint(url, d.type, d.name);
+      });
+    });
+  </script>
+</body>
+</html>
